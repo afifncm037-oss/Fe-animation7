@@ -1,0 +1,1941 @@
+-- ==========================================
+-- FE ANIMATION LOADER + FE ANIMATION (OBSIDIAN UI + CONFIG + STREAM MODE + UPDATE INFO)
+-- ==========================================
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+local CoreGui = game:GetService("CoreGui")
+local SoundService = game:GetService("SoundService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local TextChatService = game:GetService("TextChatService")
+
+local LocalPlayer = Players.LocalPlayer
+local SLOW_LOAD_DURATION = 0 -- Set > 0 (e.g. 10) for timed slow-load pacing
+local RESET_ON_EQUIP = true -- Default on; toggleable inside Obsidian UI
+local SCRIPT_VERSION = "v1.2.0"
+
+-- ==========================================
+-- 1. DETECT REAL EXECUTOR NAME
+-- ==========================================
+local function getRealExecutor()
+	local env = (getgenv and getgenv()) or _G
+	local globalEnv = (getfenv and getfenv(0)) or _G
+
+	local candidates = {
+		env.identifyexecutor,
+		env.getexecutorname,
+		env.get_executor_name,
+		env.GetExecutorName,
+		env.whatexecutor,
+		globalEnv.identifyexecutor,
+		globalEnv.getexecutorname,
+		_G.identifyexecutor,
+		_G.getexecutorname,
+	}
+
+	for _, fn in ipairs(candidates) do
+		if type(fn) == "function" then
+			local ok, name, version = pcall(fn)
+			if ok and type(name) == "string" and name ~= "" then
+				if type(version) == "string" and version ~= "" then
+					return name .. " (" .. version .. ")"
+				end
+				return name
+			end
+		end
+	end
+
+	return "Unknown Executor"
+end
+
+local DETECTED_EXECUTOR = "Detecting..."
+
+-- ==========================================
+-- ROBLOX ANIMATION PACKS
+-- ==========================================
+local PACKS = {
+	["Adidas Sports"] = {
+		WalkAnim = 18537392113, RunAnim = 18537384940, JumpAnim = 18537380791, FallAnim = 18537367238,
+		SwimIdle = 18537387180, Swim = 18537389531, ClimbAnim = 18537363391, Animation1 = 18537376492, Animation2 = 18537371272,
+	},
+	["Adidas Community"] = {
+		WalkAnim = 122150855457006, RunAnim = 82598234841035, JumpAnim = 75290611992385, FallAnim = 98600215928904,
+		SwimIdle = 109346520324160, Swim = 133308483266208, ClimbAnim = 88763136693023, Animation1 = 122257458498464, Animation2 = 102357151005774,
+	},
+	["Adidas Aura"] = {
+		WalkAnim = 83842218823011, RunAnim = 118320322718866, JumpAnim = 109996626521204, FallAnim = 95603166884636,
+		SwimIdle = 94922130551805, Swim = 134530128383903, ClimbAnim = 97824616490448, Animation1 = 110211186840347, Animation2 = 114191137265065,
+	},
+	["Ninja"] = {
+		Run = 656118852, Walk = 656121766, Jump = 656117878, Fall = 656115606,
+		Swim = 656119721, SwimIdle = 656121397, Climb = 656114359, Idle = { 656117400, 656118341, 886742569 }
+	},
+	["Robot"] = {
+		Run = 616091570, Walk = 616095330, Jump = 616090535, Fall = 616087089,
+		Swim = 616092998, SwimIdle = 616094091, Climb = 616086039, Idle = { 616088211, 616089559, 885531463 }
+	},
+	["Levitation"] = {
+		Run = 616010382, Walk = 616013216, Jump = 616008936, Fall = 616005863,
+		Swim = 616011509, SwimIdle = 616012453, Climb = 616003713, Idle = { 616006778, 616008087, 886862142 }
+	},
+	["Stylish"] = {
+		Run = 616140816, Walk = 616146177, Jump = 616139451, Fall = 616134815,
+		Swim = 616143378, SwimIdle = 616144772, Climb = 616133594, Idle = { 616136790, 616138447, 886888594 }
+	},
+	["Bubbly"] = {
+		Run = 910025107, Walk = 910034870, Jump = 910016857, Fall = 910001910,
+		Swim = 910028158, SwimIdle = 910030921, Climb = 909997997, Idle = { 910004836, 910009958, 1018536639 }
+	},
+	["Cartoon"] = {
+		Run = 742638842, Walk = 742640026, Jump = 742637942, Fall = 742637151,
+		Swim = 742639220, SwimIdle = 742639812, Climb = 742636889, Idle = { 742637544, 742638445, 885477856 }
+	},
+	["Pirate"] = {
+		WalkAnim = 750785693, RunAnim = 750783738, JumpAnim = 750782230, FallAnim = 750780242,
+		SwimIdle = 750784579, Swim = 750784579, ClimbAnim = 750779899, Animation1 = 750781874, Animation2 = 750782770,
+	},
+	["Knight"] = {
+		WalkAnim = 657552124, RunAnim = 657564596, JumpAnim = 658409194, FallAnim = 657600338,
+		SwimIdle = 657560551, Swim = 657560551, ClimbAnim = 658360781, Animation1 = 657595757, Animation2 = 657568135,
+	},
+	["Cowboy"] = {
+		WalkAnim = 1014421541, RunAnim = 1014401683, JumpAnim = 1014394726, FallAnim = 1014384571,
+		SwimIdle = 1014406523, Swim = 1014406523, ClimbAnim = 1014380606, Animation1 = 1014390418, Animation2 = 1014398616,
+	},
+	["Patrol"] = {
+		WalkAnim = 1148823285, RunAnim = 1150967949, JumpAnim = 1150944216, FallAnim = 1148863382,
+		SwimIdle = 1151204998, Swim = 1151204998, ClimbAnim = 1148811837, Animation1 = 1149612882, Animation2 = 1150842221,
+	},
+	["Confident"] = {
+		WalkAnim = 1070017263, RunAnim = 1070001516, JumpAnim = 1069984524, FallAnim = 1069973677,
+		SwimIdle = 1070009914, Swim = 1070009914, ClimbAnim = 1069946257, Animation1 = 1069977950, Animation2 = 1069987858,
+	},
+	["Popstar"] = {
+		WalkAnim = 1212980338, RunAnim = 1212980348, JumpAnim = 1212954642, FallAnim = 1212900995,
+		SwimIdle = 1212852603, Swim = 1212852603, ClimbAnim = 1213044953, Animation1 = 1212900985, Animation2 = 1212954651,
+	},
+	["Princess"] = {
+		WalkAnim = 941028902, RunAnim = 941015281, JumpAnim = 941008832, FallAnim = 941000007,
+		SwimIdle = 941018893, Swim = 941018893, ClimbAnim = 940996062, Animation1 = 941003646, Animation2 = 941013098,
+	},
+	["Sneaky"] = {
+		WalkAnim = 1132494274, RunAnim = 1132494274, JumpAnim = 1132489853, FallAnim = 1132469004,
+		SwimIdle = 1132500520, Swim = 1132500520, ClimbAnim = 1132461372, Animation1 = 1132473842, Animation2 = 1132477671,
+	},
+	["Ghost"] = {
+		WalkAnim = 616013216, RunAnim = 616013216, JumpAnim = 616008936, FallAnim = 616005863,
+		SwimIdle = 616012453, Swim = 616011509, ClimbAnim = 616003713, Animation1 = 616006778, Animation2 = 616008087,
+	},
+	["Rthro"] = {
+		WalkAnim = 2510202577, RunAnim = 2510198475, JumpAnim = 2510197830, FallAnim = 2510195892,
+		SwimIdle = 2510201162, Swim = 2510199791, ClimbAnim = 2510192778, Animation1 = 2510196951, Animation2 = 2510197257,
+	},
+	["Oldschool"] = {
+		WalkAnim = 5319847204, RunAnim = 5319844329, JumpAnim = 5319841935, FallAnim = 5319839762,
+		SwimIdle = 5319852613, Swim = 5319850266, ClimbAnim = 5319816685, Animation1 = 5319828216, Animation2 = 5319831086,
+	},
+	["Bold"] = {
+		WalkAnim = 16738340646, RunAnim = 16738337225, JumpAnim = 16738336650, FallAnim = 16738333171,
+		SwimIdle = 16738339817, Swim = 16738339158, ClimbAnim = 16738332169, Animation1 = 16738333868, Animation2 = 16738334710,
+	},
+	["Elder"] = {
+		WalkAnim = 10921111375, RunAnim = 10921104374, JumpAnim = 10921107367, FallAnim = 10921105765,
+		SwimIdle = 10921110146, Swim = 10921108971, ClimbAnim = 10921100400, Animation1 = 10921101664, Animation2 = 10921102574,
+	},
+	["Zombie"] = {
+		WalkAnim = 10921355261, RunAnim = 616163682, JumpAnim = 10921351278, FallAnim = 10921350320,
+		SwimIdle = 10921353442, Swim = 10921352344, ClimbAnim = 10921343576, Animation1 = 10921344533, Animation2 = 10921345304,
+	},
+	["Mage"] = {
+		WalkAnim = 10921152678, RunAnim = 10921148209, JumpAnim = 10921149743, FallAnim = 10921148939,
+		SwimIdle = 10921151661, Swim = 10921150788, ClimbAnim = 10921143404, Animation1 = 10921144709, Animation2 = 10921145797,
+	},
+	["Astronaut"] = {
+		WalkAnim = 10921046031, RunAnim = 10921039308, JumpAnim = 10921042494, FallAnim = 10921040576,
+		SwimIdle = 10921045006, Swim = 10921044000, ClimbAnim = 10921032124, Animation1 = 10921034824, Animation2 = 10921036806,
+	},
+	["Werewolf"] = {
+		WalkAnim = 10921342074, RunAnim = 10921336997, JumpAnim = 10921107367, FallAnim = 10921337907,
+		SwimIdle = 10921341319, Swim = 10921340419, ClimbAnim = 10921329322, Animation1 = 10921330408, Animation2 = 10921333667,
+	},
+	["Superhero"] = {
+		WalkAnim = 10921298616, RunAnim = 10921291831, JumpAnim = 10921294559, FallAnim = 10921293373,
+		SwimIdle = 10921297391, Swim = 10921295495, ClimbAnim = 10921286911, Animation1 = 10921288909, Animation2 = 10921290167,
+	},
+	["Toy"] = {
+		WalkAnim = 10921312010, RunAnim = 10921306285, JumpAnim = 10921308158, FallAnim = 10921307241,
+		SwimIdle = 10921310341, Swim = 10921309319, ClimbAnim = 10921300839, Animation1 = 10921301576, Animation2 = 10921301576,
+	},
+	["Vampire"] = {
+		WalkAnim = 10921326949, RunAnim = 10921320299, JumpAnim = 10921322186, FallAnim = 10921321317,
+		SwimIdle = 10921325443, Swim = 10921324408, ClimbAnim = 10921314188, Animation1 = 10921315373, Animation2 = 10921315373,
+	},
+	["Catwalk Glam"] = {
+		WalkAnim = 109168724482748, RunAnim = 81024476153754, JumpAnim = 116936326516985, FallAnim = 92294537340807,
+		SwimIdle = 98854111361360, Swim = 134591743181628, ClimbAnim = 119377220967554, Animation1 = 133806214992291, Animation2 = 94970088341563,
+	},
+	["Wicked Popular"] = {
+		WalkAnim = 92072849924640, RunAnim = 72301599441680, JumpAnim = 104325245285198, FallAnim = 121152442762481,
+		ClimbAnim = 131326830509784, SwimIdle = 113199415118199, Swim = 99384245425157, Animation1 = 118832222982049, Animation2 = 76049494037641,
+	},
+	['Wicked "Dancing Through Life"'] = {
+		WalkAnim = 73718308412641, RunAnim = 135515454877967, JumpAnim = 78508480717326, FallAnim = 78147885297412,
+		SwimIdle = 129183123083281, Swim = 110657013921774, ClimbAnim = 129447497744818, Animation1 = 92849173543269, Animation2 = 132238900951109,
+	},
+	["No Boundaries"] = {
+		WalkAnim = 18747074203, RunAnim = 18747070484, JumpAnim = 18747069148, FallAnim = 18747062535,
+		SwimIdle = 18747071682, Swim = 18747073181, ClimbAnim = 18747060903, Animation1 = 18747067405, Animation2 = 18747063918,
+	},
+	["NFL"] = {
+		WalkAnim = 110358958299415, RunAnim = 117333533048078, JumpAnim = 119846112151352, FallAnim = 129773241321032,
+		SwimIdle = 79090109939093, Swim = 132697394189921, ClimbAnim = 134630013742019, Animation1 = 92080889861410, Animation2 = 74451233229259,
+	},
+	["Amazon Unboxed"] = {
+		WalkAnim = 90478085024465, RunAnim = 134824450619865, JumpAnim = 121454505477205, FallAnim = 94788218468396,
+		SwimIdle = 129126268464847, Swim = 105962919001086, ClimbAnim = 121145883950231, Animation1 = 98281136301627, Animation2 = 94788218468396,
+	},
+	["Default R15"] = {
+		WalkAnim = 507777826, RunAnim = 507767714, JumpAnim = 507765000, FallAnim = 507767968,
+		SwimIdle = 507785072, Swim = 507784897, ClimbAnim = 507765644, Animation1 = 507766666, Animation2 = 507766951,
+	},
+	["Cheerful"] = {
+		WalkAnim = 10921072227, RunAnim = 10921070953, JumpAnim = 10921071535, FallAnim = 10921067033,
+		SwimIdle = 10921073766, Swim = 10921072875, ClimbAnim = 10921065463, Animation1 = 10921068483, Animation2 = 10921069545,
+	},
+	["Gnome"] = {
+		WalkAnim = 10921127004, RunAnim = 10921122579, JumpAnim = 10921124572, FallAnim = 10921123407,
+		SwimIdle = 10921126224, Swim = 10921125359, ClimbAnim = 10921113229, Animation1 = 10921114461, Animation2 = 10921115484,
+	},
+	["Toy Soldier"] = {
+		WalkAnim = 10921319192, RunAnim = 10921316709, JumpAnim = 10921317790, FallAnim = 10921317271,
+		SwimIdle = 10921318456, Swim = 10921317972, ClimbAnim = 10921313715, Animation1 = 10921314896, Animation2 = 10921315820,
+	},
+	["Cyber"] = {
+		WalkAnim = 10921072227, RunAnim = 10921039308, JumpAnim = 10921042494, FallAnim = 10921040576,
+		SwimIdle = 10921045006, Swim = 10921044000, ClimbAnim = 10921032124, Animation1 = 10921034824, Animation2 = 10921036806,
+	},
+	["Shadow"] = {
+		WalkAnim = 1132494274, RunAnim = 656118852, JumpAnim = 1132489853, FallAnim = 1132469004,
+		SwimIdle = 1132500520, Swim = 1132500520, ClimbAnim = 1132461372, Animation1 = 1132473842, Animation2 = 1132477671,
+	},
+	["Phantom"] = {
+		WalkAnim = 616013216, RunAnim = 10921148209, JumpAnim = 616008936, FallAnim = 616005863,
+		SwimIdle = 616012453, Swim = 616011509, ClimbAnim = 616003713, Animation1 = 616006778, Animation2 = 616008087,
+	},
+	["Lycan"] = {
+		WalkAnim = 10921342074, RunAnim = 10921336997, JumpAnim = 10921107367, FallAnim = 10921337907,
+		SwimIdle = 10921341319, Swim = 10921340419, ClimbAnim = 10921329322, Animation1 = 10921330408, Animation2 = 10921333667,
+	},
+	["Nocturne"] = {
+		WalkAnim = 10921326949, RunAnim = 10921320299, JumpAnim = 10921322186, FallAnim = 10921321317,
+		SwimIdle = 10921325443, Swim = 10921324408, ClimbAnim = 10921314188, Animation1 = 10921315373, Animation2 = 10921145797,
+	},
+}
+
+-- ==========================================
+-- ROBLOX ANIMATIONS CATALOG
+-- ==========================================
+local ROBLOX_ANIMATIONS = {
+	{ Name = "Adidas Sports - Idle 1", Id = 18537376492, Slot = "Idle" },
+	{ Name = "Adidas Sports - Idle 2", Id = 18537371272, Slot = "Idle" },
+	{ Name = "Adidas Community - Idle 1", Id = 122257458498464, Slot = "Idle" },
+	{ Name = "Adidas Community - Idle 2", Id = 102357151005774, Slot = "Idle" },
+	{ Name = "Adidas Aura - Idle 1", Id = 110211186840347, Slot = "Idle" },
+	{ Name = "Adidas Aura - Idle 2", Id = 114191137265065, Slot = "Idle" },
+	{ Name = "Ninja - Idle 1", Id = 656117400, Slot = "Idle" },
+	{ Name = "Ninja - Idle 2", Id = 656118341, Slot = "Idle" },
+	{ Name = "Ninja - Idle 3", Id = 886742569, Slot = "Idle" },
+	{ Name = "Robot - Idle 1", Id = 616088211, Slot = "Idle" },
+	{ Name = "Robot - Idle 2", Id = 616089559, Slot = "Idle" },
+	{ Name = "Levitation - Idle 1", Id = 616006778, Slot = "Idle" },
+	{ Name = "Levitation - Idle 2", Id = 616008087, Slot = "Idle" },
+	{ Name = "Stylish - Idle 1", Id = 616136790, Slot = "Idle" },
+	{ Name = "Stylish - Idle 2", Id = 616138447, Slot = "Idle" },
+	{ Name = "Bubbly - Idle 1", Id = 910004836, Slot = "Idle" },
+	{ Name = "Bubbly - Idle 2", Id = 910009958, Slot = "Idle" },
+	{ Name = "Cartoon - Idle 1", Id = 742637544, Slot = "Idle" },
+	{ Name = "Cartoon - Idle 2", Id = 742638445, Slot = "Idle" },
+	{ Name = "Pirate - Idle 1", Id = 750781874, Slot = "Idle" },
+	{ Name = "Pirate - Idle 2", Id = 750782770, Slot = "Idle" },
+	{ Name = "Knight - Idle 1", Id = 657595757, Slot = "Idle" },
+	{ Name = "Knight - Idle 2", Id = 657568135, Slot = "Idle" },
+	{ Name = "Cowboy - Idle 1", Id = 1014390418, Slot = "Idle" },
+	{ Name = "Cowboy - Idle 2", Id = 1014398616, Slot = "Idle" },
+	{ Name = "Popstar - Idle 1", Id = 1212900985, Slot = "Idle" },
+	{ Name = "Popstar - Idle 2", Id = 1212954651, Slot = "Idle" },
+	{ Name = "Princess - Idle 1", Id = 941003646, Slot = "Idle" },
+	{ Name = "Princess - Idle 2", Id = 941013098, Slot = "Idle" },
+	{ Name = "Sneaky - Idle 1", Id = 1132473842, Slot = "Idle" },
+	{ Name = "Sneaky - Idle 2", Id = 1132477671, Slot = "Idle" },
+	{ Name = "Oldschool - Idle 1", Id = 5319828216, Slot = "Idle" },
+	{ Name = "Oldschool - Idle 2", Id = 5319831086, Slot = "Idle" },
+	{ Name = "Bold - Idle 1", Id = 16738333868, Slot = "Idle" },
+	{ Name = "Bold - Idle 2", Id = 16738334710, Slot = "Idle" },
+	{ Name = "Elder - Idle 1", Id = 10921101664, Slot = "Idle" },
+	{ Name = "Elder - Idle 2", Id = 10921102574, Slot = "Idle" },
+	{ Name = "Zombie - Idle 1", Id = 10921344533, Slot = "Idle" },
+	{ Name = "Zombie - Idle 2", Id = 10921345304, Slot = "Idle" },
+	{ Name = "Mage - Idle 1", Id = 10921144709, Slot = "Idle" },
+	{ Name = "Mage - Idle 2", Id = 10921145797, Slot = "Idle" },
+	{ Name = "Astronaut - Idle 1", Id = 10921034824, Slot = "Idle" },
+	{ Name = "Astronaut - Idle 2", Id = 10921036806, Slot = "Idle" },
+	{ Name = "Superhero - Idle 1", Id = 10921288909, Slot = "Idle" },
+	{ Name = "Superhero - Idle 2", Id = 10921290167, Slot = "Idle" },
+	{ Name = "Vampire - Idle 1", Id = 10921315373, Slot = "Idle" },
+	{ Name = "Catwalk Glam - Idle 1", Id = 133806214992291, Slot = "Idle" },
+	{ Name = "Catwalk Glam - Idle 2", Id = 94970088341563, Slot = "Idle" },
+	{ Name = "Rthro - Idle 1", Id = 2510196951, Slot = "Idle" },
+	{ Name = "Rthro - Idle 2", Id = 2510197257, Slot = "Idle" },
+
+	{ Name = "Adidas Sports - Walk", Id = 18537392113, Slot = "WalkAnim" },
+	{ Name = "Adidas Community - Walk", Id = 122150855457006, Slot = "WalkAnim" },
+	{ Name = "Adidas Aura - Walk", Id = 83842218823011, Slot = "WalkAnim" },
+	{ Name = "Ninja - Walk", Id = 656121766, Slot = "WalkAnim" },
+	{ Name = "Robot - Walk", Id = 616095330, Slot = "WalkAnim" },
+	{ Name = "Levitation - Walk", Id = 616013216, Slot = "WalkAnim" },
+	{ Name = "Stylish - Walk", Id = 616146177, Slot = "WalkAnim" },
+	{ Name = "Bubbly - Walk", Id = 910034870, Slot = "WalkAnim" },
+	{ Name = "Cartoon - Walk", Id = 742640026, Slot = "WalkAnim" },
+	{ Name = "Pirate - Walk", Id = 750785693, Slot = "WalkAnim" },
+	{ Name = "Knight - Walk", Id = 657552124, Slot = "WalkAnim" },
+	{ Name = "Cowboy - Walk", Id = 1014421541, Slot = "WalkAnim" },
+	{ Name = "Popstar - Walk", Id = 1212980338, Slot = "WalkAnim" },
+	{ Name = "Princess - Walk", Id = 941028902, Slot = "WalkAnim" },
+	{ Name = "Sneaky - Walk", Id = 1132494274, Slot = "WalkAnim" },
+	{ Name = "Oldschool - Walk", Id = 5319847204, Slot = "WalkAnim" },
+	{ Name = "Bold - Walk", Id = 16738340646, Slot = "WalkAnim" },
+	{ Name = "Elder - Walk", Id = 10921111375, Slot = "WalkAnim" },
+	{ Name = "Zombie - Walk", Id = 10921355261, Slot = "WalkAnim" },
+	{ Name = "Mage - Walk", Id = 10921152678, Slot = "WalkAnim" },
+	{ Name = "Astronaut - Walk", Id = 10921046031, Slot = "WalkAnim" },
+	{ Name = "Superhero - Walk", Id = 10921298616, Slot = "WalkAnim" },
+	{ Name = "Vampire - Walk", Id = 10921326949, Slot = "WalkAnim" },
+	{ Name = "Catwalk Glam - Walk", Id = 109168724482748, Slot = "WalkAnim" },
+	{ Name = "Rthro - Walk", Id = 2510202577, Slot = "WalkAnim" },
+
+	{ Name = "Adidas Sports - Run", Id = 18537384940, Slot = "RunAnim" },
+	{ Name = "Adidas Community - Run", Id = 82598234841035, Slot = "RunAnim" },
+	{ Name = "Adidas Aura - Run", Id = 118320322718866, Slot = "RunAnim" },
+	{ Name = "Ninja - Run", Id = 656118852, Slot = "RunAnim" },
+	{ Name = "Robot - Run", Id = 616091570, Slot = "RunAnim" },
+	{ Name = "Levitation - Run", Id = 616010382, Slot = "RunAnim" },
+	{ Name = "Stylish - Run", Id = 616140816, Slot = "RunAnim" },
+	{ Name = "Bubbly - Run", Id = 910025107, Slot = "RunAnim" },
+	{ Name = "Cartoon - Run", Id = 742638842, Slot = "RunAnim" },
+	{ Name = "Pirate - Run", Id = 750783738, Slot = "RunAnim" },
+	{ Name = "Knight - Run", Id = 657564596, Slot = "RunAnim" },
+	{ Name = "Cowboy - Run", Id = 1014401683, Slot = "RunAnim" },
+	{ Name = "Popstar - Run", Id = 1212980348, Slot = "RunAnim" },
+	{ Name = "Princess - Run", Id = 941015281, Slot = "RunAnim" },
+	{ Name = "Oldschool - Run", Id = 5319844329, Slot = "RunAnim" },
+	{ Name = "Bold - Run", Id = 16738337225, Slot = "RunAnim" },
+	{ Name = "Elder - Run", Id = 10921104374, Slot = "RunAnim" },
+	{ Name = "Mage - Run", Id = 10921148209, Slot = "RunAnim" },
+	{ Name = "Astronaut - Run", Id = 10921039308, Slot = "RunAnim" },
+	{ Name = "Superhero - Run", Id = 10921291831, Slot = "RunAnim" },
+	{ Name = "Vampire - Run", Id = 10921320299, Slot = "RunAnim" },
+	{ Name = "Catwalk Glam - Run", Id = 81024476153754, Slot = "RunAnim" },
+	{ Name = "Rthro - Run", Id = 2510198475, Slot = "RunAnim" },
+
+	{ Name = "Adidas Sports - Jump", Id = 18537380791, Slot = "JumpAnim" },
+	{ Name = "Adidas Community - Jump", Id = 75290611992385, Slot = "JumpAnim" },
+	{ Name = "Adidas Aura - Jump", Id = 109996626521204, Slot = "JumpAnim" },
+	{ Name = "Ninja - Jump", Id = 656117878, Slot = "JumpAnim" },
+	{ Name = "Robot - Jump", Id = 616090535, Slot = "JumpAnim" },
+	{ Name = "Levitation - Jump", Id = 616008936, Slot = "JumpAnim" },
+	{ Name = "Stylish - Jump", Id = 616139451, Slot = "JumpAnim" },
+	{ Name = "Bubbly - Jump", Id = 910016857, Slot = "JumpAnim" },
+	{ Name = "Cartoon - Jump", Id = 742637942, Slot = "JumpAnim" },
+	{ Name = "Pirate - Jump", Id = 750782230, Slot = "JumpAnim" },
+	{ Name = "Knight - Jump", Id = 658409194, Slot = "JumpAnim" },
+	{ Name = "Cowboy - Jump", Id = 1014394726, Slot = "JumpAnim" },
+	{ Name = "Popstar - Jump", Id = 1212954642, Slot = "JumpAnim" },
+	{ Name = "Princess - Jump", Id = 941008832, Slot = "JumpAnim" },
+	{ Name = "Sneaky - Jump", Id = 1132489853, Slot = "JumpAnim" },
+	{ Name = "Oldschool - Jump", Id = 5319841935, Slot = "JumpAnim" },
+	{ Name = "Bold - Jump", Id = 16738336650, Slot = "JumpAnim" },
+	{ Name = "Elder - Jump", Id = 10921107367, Slot = "JumpAnim" },
+	{ Name = "Zombie - Jump", Id = 10921351278, Slot = "JumpAnim" },
+	{ Name = "Mage - Jump", Id = 10921149743, Slot = "JumpAnim" },
+	{ Name = "Astronaut - Jump", Id = 10921042494, Slot = "JumpAnim" },
+	{ Name = "Superhero - Jump", Id = 10921294559, Slot = "JumpAnim" },
+	{ Name = "Vampire - Jump", Id = 10921322186, Slot = "JumpAnim" },
+	{ Name = "Catwalk Glam - Jump", Id = 116936326516985, Slot = "JumpAnim" },
+	{ Name = "Rthro - Jump", Id = 2510197830, Slot = "JumpAnim" },
+
+	{ Name = "Adidas Sports - Fall", Id = 18537367238, Slot = "FallAnim" },
+	{ Name = "Adidas Community - Fall", Id = 98600215928904, Slot = "FallAnim" },
+	{ Name = "Adidas Aura - Fall", Id = 95603166884636, Slot = "FallAnim" },
+	{ Name = "Ninja - Fall", Id = 656115606, Slot = "FallAnim" },
+	{ Name = "Robot - Fall", Id = 616087089, Slot = "FallAnim" },
+	{ Name = "Levitation - Fall", Id = 616005863, Slot = "FallAnim" },
+	{ Name = "Stylish - Fall", Id = 616134815, Slot = "FallAnim" },
+	{ Name = "Bubbly - Fall", Id = 910001910, Slot = "FallAnim" },
+	{ Name = "Cartoon - Fall", Id = 742637151, Slot = "FallAnim" },
+	{ Name = "Pirate - Fall", Id = 750780242, Slot = "FallAnim" },
+	{ Name = "Knight - Fall", Id = 657600338, Slot = "FallAnim" },
+	{ Name = "Cowboy - Fall", Id = 1014384571, Slot = "FallAnim" },
+	{ Name = "Princess - Fall", Id = 941000007, Slot = "FallAnim" },
+	{ Name = "Oldschool - Fall", Id = 5319839762, Slot = "FallAnim" },
+	{ Name = "Bold - Fall", Id = 16738333171, Slot = "FallAnim" },
+	{ Name = "Elder - Fall", Id = 10921105765, Slot = "FallAnim" },
+	{ Name = "Mage - Fall", Id = 10921148939, Slot = "FallAnim" },
+	{ Name = "Astronaut - Fall", Id = 10921040576, Slot = "FallAnim" },
+	{ Name = "Superhero - Fall", Id = 10921293373, Slot = "FallAnim" },
+	{ Name = "Catwalk Glam - Fall", Id = 92294537340807, Slot = "FallAnim" },
+	{ Name = "Rthro - Fall", Id = 2510195892, Slot = "FallAnim" },
+
+	{ Name = "Adidas Sports - Climb", Id = 18537363391, Slot = "ClimbAnim" },
+	{ Name = "Adidas Community - Climb", Id = 88763136693023, Slot = "ClimbAnim" },
+	{ Name = "Adidas Aura - Climb", Id = 97824616490448, Slot = "ClimbAnim" },
+	{ Name = "Ninja - Climb", Id = 656114359, Slot = "ClimbAnim" },
+	{ Name = "Robot - Climb", Id = 616086039, Slot = "ClimbAnim" },
+	{ Name = "Levitation - Climb", Id = 616003713, Slot = "ClimbAnim" },
+	{ Name = "Stylish - Climb", Id = 616133594, Slot = "ClimbAnim" },
+	{ Name = "Bubbly - Climb", Id = 909997997, Slot = "ClimbAnim" },
+	{ Name = "Cartoon - Climb", Id = 742636889, Slot = "ClimbAnim" },
+	{ Name = "Pirate - Climb", Id = 750779899, Slot = "ClimbAnim" },
+	{ Name = "Knight - Climb", Id = 658360781, Slot = "ClimbAnim" },
+	{ Name = "Cowboy - Climb", Id = 1014380606, Slot = "ClimbAnim" },
+	{ Name = "Princess - Climb", Id = 940996062, Slot = "ClimbAnim" },
+	{ Name = "Oldschool - Climb", Id = 5319816685, Slot = "ClimbAnim" },
+	{ Name = "Bold - Climb", Id = 16738332169, Slot = "ClimbAnim" },
+	{ Name = "Elder - Climb", Id = 10921100400, Slot = "ClimbAnim" },
+	{ Name = "Mage - Climb", Id = 10921143404, Slot = "ClimbAnim" },
+	{ Name = "Astronaut - Climb", Id = 10921032124, Slot = "ClimbAnim" },
+	{ Name = "Superhero - Climb", Id = 10921286911, Slot = "ClimbAnim" },
+	{ Name = "Catwalk Glam - Climb", Id = 119377220967554, Slot = "ClimbAnim" },
+	{ Name = "Rthro - Climb", Id = 2510192778, Slot = "ClimbAnim" },
+
+	{ Name = "Adidas Sports - Swim Idle", Id = 18537387180, Slot = "SwimIdle" },
+	{ Name = "Adidas Community - Swim Idle", Id = 109346520324160, Slot = "SwimIdle" },
+	{ Name = "Adidas Aura - Swim Idle", Id = 94922130551805, Slot = "SwimIdle" },
+	{ Name = "Ninja - Swim Idle", Id = 656121397, Slot = "SwimIdle" },
+	{ Name = "Robot - Swim Idle", Id = 616094091, Slot = "SwimIdle" },
+	{ Name = "Levitation - Swim Idle", Id = 616012453, Slot = "SwimIdle" },
+	{ Name = "Stylish - Swim Idle", Id = 616144772, Slot = "SwimIdle" },
+	{ Name = "Bubbly - Swim Idle", Id = 910030921, Slot = "SwimIdle" },
+	{ Name = "Cartoon - Swim Idle", Id = 742639812, Slot = "SwimIdle" },
+	{ Name = "Pirate - Swim Idle", Id = 750784579, Slot = "SwimIdle" },
+	{ Name = "Knight - Swim Idle", Id = 657560551, Slot = "SwimIdle" },
+	{ Name = "Princess - Swim Idle", Id = 941018893, Slot = "SwimIdle" },
+	{ Name = "Oldschool - Swim Idle", Id = 5319852613, Slot = "SwimIdle" },
+	{ Name = "Bold - Swim Idle", Id = 16738339817, Slot = "SwimIdle" },
+	{ Name = "Elder - Swim Idle", Id = 10921110146, Slot = "SwimIdle" },
+	{ Name = "Mage - Swim Idle", Id = 10921151661, Slot = "SwimIdle" },
+	{ Name = "Astronaut - Swim Idle", Id = 10921045006, Slot = "SwimIdle" },
+	{ Name = "Superhero - Swim Idle", Id = 10921297391, Slot = "SwimIdle" },
+	{ Name = "Catwalk Glam - Swim Idle", Id = 98854111361360, Slot = "SwimIdle" },
+	{ Name = "Rthro - Swim Idle", Id = 2510201162, Slot = "SwimIdle" },
+
+	{ Name = "Adidas Sports - Swim", Id = 18537389531, Slot = "Swim" },
+	{ Name = "Adidas Community - Swim", Id = 133308483266208, Slot = "Swim" },
+	{ Name = "Adidas Aura - Swim", Id = 134530128383903, Slot = "Swim" },
+	{ Name = "Ninja - Swim", Id = 656119721, Slot = "Swim" },
+	{ Name = "Robot - Swim", Id = 616092998, Slot = "Swim" },
+	{ Name = "Levitation - Swim", Id = 616011509, Slot = "Swim" },
+	{ Name = "Stylish - Swim", Id = 616143378, Slot = "Swim" },
+	{ Name = "Bubbly - Swim", Id = 910028158, Slot = "Swim" },
+	{ Name = "Cartoon - Swim", Id = 742639220, Slot = "Swim" },
+	{ Name = "Pirate - Swim", Id = 750784579, Slot = "Swim" },
+	{ Name = "Knight - Swim", Id = 657560551, Slot = "Swim" },
+	{ Name = "Princess - Swim", Id = 941018893, Slot = "Swim" },
+	{ Name = "Oldschool - Swim", Id = 5319850266, Slot = "Swim" },
+	{ Name = "Bold - Swim", Id = 16738339158, Slot = "Swim" },
+	{ Name = "Elder - Swim", Id = 10921108971, Slot = "Swim" },
+	{ Name = "Mage - Swim", Id = 10921150788, Slot = "Swim" },
+	{ Name = "Astronaut - Swim", Id = 10921044000, Slot = "Swim" },
+	{ Name = "Superhero - Swim", Id = 10921295495, Slot = "Swim" },
+	{ Name = "Catwalk Glam - Swim", Id = 134591743181628, Slot = "Swim" },
+	{ Name = "Rthro - Swim", Id = 2510199791, Slot = "Swim" },
+}
+
+local SLOT_OPTIONS = {
+	{ Key = "Idle", Label = "Idle" },
+	{ Key = "WalkAnim", Label = "Walk" },
+	{ Key = "RunAnim", Label = "Run" },
+	{ Key = "JumpAnim", Label = "Jump" },
+	{ Key = "FallAnim", Label = "Fall" },
+	{ Key = "ClimbAnim", Label = "Climb" },
+	{ Key = "SwimIdle", Label = "Swim Idle" },
+	{ Key = "Swim", Label = "Swim" },
+}
+
+local SLOT_LABELS = {}
+for _, opt in ipairs(SLOT_OPTIONS) do
+	SLOT_LABELS[opt.Key] = opt.Label
+end
+
+local function GetAnimationsForSlot(slotKey, queryText)
+	local needle = tostring(queryText or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	local results = {}
+	for _, entry in ipairs(ROBLOX_ANIMATIONS) do
+		if entry.Slot == slotKey then
+			local hay = string.format("%s %s", entry.Name, tostring(entry.Id)):lower()
+			if needle == "" or hay:find(needle, 1, true) then
+				table.insert(results, string.format("%s [%s]", entry.Name, tostring(entry.Id)))
+			end
+		end
+	end
+	if #results == 0 then
+		table.insert(results, "None")
+	end
+	return results
+end
+
+local function ParseAnimChoiceId(choiceStr)
+	if not choiceStr or choiceStr == "None" then return nil end
+	local bracketId = tostring(choiceStr):match("%[(%d+)%]%s*$")
+	if bracketId then
+		return tonumber(bracketId)
+	end
+	return tonumber(tostring(choiceStr):match("%d+"))
+end
+
+-- ==========================================
+-- SAVE SYSTEM & NAMED CONFIGS (PERSISTS ACROSS UNEXECUTE)
+-- ==========================================
+local ATTR_PACK = "FEAnim_SavedPack"
+local ATTR_CUSTOM = "FEAnim_CustomAnim"
+local ATTR_CONFIGS = "FEAnim_SavedConfigs"
+local SAVE_FOLDER = "FEAnimation"
+local SAVE_FILE = "FEAnimation/saved_pack.json"
+local CUSTOM_SAVE_FILE = "FEAnimation/custom_anim.json"
+local CONFIGS_SAVE_FILE = "FEAnimation/configs.json"
+
+local function SavePack(packName)
+	local clean = type(packName) == "string" and packName or ""
+	pcall(function()
+		LocalPlayer:SetAttribute(ATTR_PACK, clean)
+	end)
+	pcall(function()
+		if typeof(makefolder) == "function" and typeof(writefile) == "function" then
+			if not (typeof(isfolder) == "function" and isfolder(SAVE_FOLDER)) then
+				makefolder(SAVE_FOLDER)
+			end
+			writefile(SAVE_FILE, HttpService:JSONEncode({ pack = clean }))
+		end
+	end)
+end
+
+local function LoadSavedPack()
+	local saved = ""
+	pcall(function()
+		if typeof(isfile) == "function" and typeof(readfile) == "function" and isfile(SAVE_FILE) then
+			local decoded = HttpService:JSONDecode(readfile(SAVE_FILE))
+			if type(decoded) == "table" and type(decoded.pack) == "string" then
+				saved = decoded.pack
+			end
+		end
+	end)
+	pcall(function()
+		local attrVal = LocalPlayer:GetAttribute(ATTR_PACK)
+		if type(attrVal) == "string" and #attrVal > 0 and PACKS[attrVal] then
+			saved = attrVal
+		end
+	end)
+	return saved
+end
+
+local function SaveCustomAnim(customTable)
+	local encoded = HttpService:JSONEncode(customTable or {})
+	pcall(function()
+		LocalPlayer:SetAttribute(ATTR_CUSTOM, encoded)
+	end)
+	pcall(function()
+		if typeof(makefolder) == "function" and typeof(writefile) == "function" then
+			if not (typeof(isfolder) == "function" and isfolder(SAVE_FOLDER)) then
+				makefolder(SAVE_FOLDER)
+			end
+			writefile(CUSTOM_SAVE_FILE, encoded)
+		end
+	end)
+end
+
+local function LoadCustomAnim()
+	local decoded = nil
+	pcall(function()
+		if typeof(isfile) == "function" and typeof(readfile) == "function" and isfile(CUSTOM_SAVE_FILE) then
+			local raw = HttpService:JSONDecode(readfile(CUSTOM_SAVE_FILE))
+			if type(raw) == "table" then
+				decoded = raw
+			end
+		end
+	end)
+	if not decoded then
+		pcall(function()
+			local attrVal = LocalPlayer:GetAttribute(ATTR_CUSTOM)
+			if type(attrVal) == "string" and #attrVal > 0 then
+				local raw = HttpService:JSONDecode(attrVal)
+				if type(raw) == "table" then
+					decoded = raw
+				end
+			end
+		end)
+	end
+	return decoded
+end
+
+local function LoadAllConfigs()
+	local configs = {}
+	pcall(function()
+		if typeof(isfile) == "function" and typeof(readfile) == "function" and isfile(CONFIGS_SAVE_FILE) then
+			local raw = HttpService:JSONDecode(readfile(CONFIGS_SAVE_FILE))
+			if type(raw) == "table" then
+				configs = raw
+			end
+		end
+	end)
+	if next(configs) == nil then
+		pcall(function()
+			local attrVal = LocalPlayer:GetAttribute(ATTR_CONFIGS)
+			if type(attrVal) == "string" and #attrVal > 0 then
+				local raw = HttpService:JSONDecode(attrVal)
+				if type(raw) == "table" then
+					configs = raw
+				end
+			end
+		end)
+	end
+	return configs
+end
+
+local function PersistAllConfigs(configsTable)
+	local cleanTable = type(configsTable) == "table" and configsTable or {}
+	local encoded = HttpService:JSONEncode(cleanTable)
+	pcall(function()
+		LocalPlayer:SetAttribute(ATTR_CONFIGS, encoded)
+	end)
+	pcall(function()
+		if typeof(makefolder) == "function" and typeof(writefile) == "function" then
+			if not (typeof(isfolder) == "function" and isfolder(SAVE_FOLDER)) then
+				makefolder(SAVE_FOLDER)
+			end
+			writefile(CONFIGS_SAVE_FILE, encoded)
+		end
+	end)
+end
+
+-- ==========================================
+-- GAME & ANIMATION DIAGNOSTICS
+-- ==========================================
+local SWORD_UNSHEATH_ID = "rbxassetid://12222225"
+local SWORD_SLASH_ID = "rbxassetid://12222216"
+local SWORD_LUNGE_ID = "rbxassetid://12222208"
+
+local HubActive = false
+local HubUnloaded = false
+local StreamModeActive = false
+local Connections = {}
+local HubGuiReferences = {}
+
+local function TrackConn(conn)
+	if conn then
+		table.insert(Connections, conn)
+	end
+	return conn
+end
+
+local function ClearAllConnections()
+	for _, conn in ipairs(Connections) do
+		pcall(function() conn:Disconnect() end)
+	end
+	table.clear(Connections)
+end
+
+local function PlaySoundEffect(soundId, volume, pitch)
+	if HubUnloaded then return end
+	pcall(function()
+		local s = Instance.new("Sound")
+		s.SoundId = soundId
+		s.Volume = volume or 0.45
+		s.PlaybackSpeed = pitch or 1.0
+		s.Parent = SoundService
+		s:Play()
+		task.delay(2.5, function()
+			pcall(function() s:Destroy() end)
+		end)
+	end)
+end
+
+local function IsR6Character()
+	local char = LocalPlayer.Character
+	if not char then return false end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if hum and hum.RigType == Enum.HumanoidRigType.R6 then
+		return true
+	end
+	if char:FindFirstChild("Torso") and not char:FindFirstChild("UpperTorso") then
+		return true
+	end
+	return false
+end
+
+local function AnalyzeCurrentGame()
+	local gameName = tostring(game.Name or "Roblox Place")
+	pcall(function()
+		local info = MarketplaceService:GetProductInfoAsync(game.PlaceId)
+		if type(info) == "table" and type(info.Name) == "string" and #info.Name > 0 then
+			gameName = info.Name
+		end
+	end)
+
+	local isR6 = IsR6Character()
+	local isSupported = (game.PlaceId > 0) and (not isR6)
+
+	return {
+		Name = gameName,
+		IsR6 = isR6,
+		Supported = isSupported,
+	}
+end
+
+local function waitForAnimate(char)
+	for _ = 1, 50 do
+		if not char or not char.Parent then return nil end
+		local a = char:FindFirstChild("Animate")
+		if a and a:FindFirstChild("idle") and a:FindFirstChild("run") and a:FindFirstChild("walk") then
+			return a
+		end
+		task.wait(0.08)
+	end
+	return nil
+end
+
+local function setAnim(animObj, id)
+	if animObj and id then
+		local cleanId = tostring(id):match("%d+")
+		if cleanId and #cleanId > 0 then
+			animObj.AnimationId = "rbxassetid://" .. cleanId
+		end
+	end
+end
+
+local function stopAllTracks(hum)
+	if not hum then return end
+	local animator = hum:FindFirstChildOfClass("Animator")
+	if animator then
+		for _, t in ipairs(animator:GetPlayingAnimationTracks()) do
+			pcall(function() t:Stop(0) end)
+		end
+	end
+	for _, t in ipairs(hum:GetPlayingAnimationTracks()) do
+		pcall(function() t:Stop(0) end)
+	end
+end
+
+local function ensureAnim(folder, name)
+	if not folder then return nil end
+	local a = folder:FindFirstChild(name)
+	if not a then
+		a = Instance.new("Animation")
+		a.Name = name
+		a.Parent = folder
+	end
+	return a
+end
+
+local function ensureIdleSlots(idleFolder, n)
+	if not idleFolder then return end
+	n = n or 2
+	for i = 1, n do
+		ensureAnim(idleFolder, "Animation" .. i)
+	end
+end
+
+local function pick(pack, ...)
+	for i = 1, select("#", ...) do
+		local k = select(i, ...)
+		local v = pack[k]
+		if v ~= nil then return v end
+	end
+	return nil
+end
+
+local function AuditAllAnimations()
+	local issues = {}
+	local count = 0
+	for packName, pack in pairs(PACKS) do
+		count += 1
+		if type(pack) ~= "table" then
+			table.insert(issues, packName .. " is not a table")
+		else
+			local walkId = pick(pack, "WalkAnim", "Walk")
+			local runId = pick(pack, "RunAnim", "Run")
+			local hasIdle = (pick(pack, "Animation1") ~= nil) or (pick(pack, "Animation2") ~= nil) or (type(pack.Idle) == "table" and #pack.Idle > 0)
+			if not walkId or not runId or not hasIdle then
+				table.insert(issues, packName .. " missing core slot")
+			end
+		end
+	end
+	if type(ROBLOX_ANIMATIONS) ~= "table" or #ROBLOX_ANIMATIONS == 0 then
+		table.insert(issues, "Roblox animation catalog empty")
+	end
+	return count, issues
+end
+
+local applyingPack = false
+local pendingAnimData = nil
+local activeMode = "pack"
+local currentPackName = ""
+local customDraft = {
+	Idle = 507766666,
+	WalkAnim = 507777826,
+	RunAnim = 507767714,
+	JumpAnim = 507765000,
+	FallAnim = 507767968,
+	ClimbAnim = 507765644,
+	SwimIdle = 507785072,
+	Swim = 507784897,
+}
+
+do
+	local loadedCustom = LoadCustomAnim()
+	if type(loadedCustom) == "table" then
+		if loadedCustom.Idle ~= nil then
+			customDraft.Idle = loadedCustom.Idle
+		elseif loadedCustom.Idle1 ~= nil then
+			customDraft.Idle = loadedCustom.Idle1
+		elseif loadedCustom.Animation1 ~= nil then
+			customDraft.Idle = loadedCustom.Animation1
+		end
+		for _, k in ipairs({ "WalkAnim", "RunAnim", "JumpAnim", "FallAnim", "ClimbAnim", "SwimIdle", "Swim" }) do
+			if loadedCustom[k] ~= nil then
+				customDraft[k] = loadedCustom[k]
+			end
+		end
+	end
+end
+
+local function applyAnimationTableToCharacter(animData, killToReset)
+	if HubUnloaded or IsR6Character() or type(animData) ~= "table" then
+		return false
+	end
+
+	if applyingPack then
+		pendingAnimData = animData
+		return true
+	end
+
+	applyingPack = true
+	pendingAnimData = nil
+
+	local ok, result = pcall(function()
+		local char = LocalPlayer.Character
+		if not char then
+			char = LocalPlayer.CharacterAdded:Wait()
+		end
+		if HubUnloaded or IsR6Character() then return false end
+
+		local hum = char:FindFirstChildOfClass("Humanoid")
+		if killToReset and hum and hum.Health > 0 then
+			hum.Health = 0
+			return true
+		end
+
+		local animate = waitForAnimate(char)
+		if not animate then return false end
+
+		stopAllTracks(hum)
+
+		local runObj      = ensureAnim(animate:FindFirstChild("run"), "RunAnim")
+		local walkObj     = ensureAnim(animate:FindFirstChild("walk"), "WalkAnim")
+		local jumpObj     = ensureAnim(animate:FindFirstChild("jump"), "JumpAnim")
+		local fallObj     = ensureAnim(animate:FindFirstChild("fall"), "FallAnim")
+		local climbObj    = ensureAnim(animate:FindFirstChild("climb"), "ClimbAnim")
+		local swimObj     = ensureAnim(animate:FindFirstChild("swim"), "Swim")
+		local swimIdleObj = ensureAnim(animate:FindFirstChild("swimidle"), "SwimIdle")
+		local idleFolder  = animate:FindFirstChild("idle")
+
+		local defaultR15 = PACKS["Default R15"] or {}
+		setAnim(walkObj,     pick(animData, "WalkAnim", "Walk") or defaultR15.WalkAnim)
+		setAnim(runObj,      pick(animData, "RunAnim", "Run")   or defaultR15.RunAnim)
+		setAnim(jumpObj,     pick(animData, "JumpAnim", "Jump") or defaultR15.JumpAnim)
+		setAnim(fallObj,     pick(animData, "FallAnim", "Fall") or defaultR15.FallAnim)
+		setAnim(climbObj,    pick(animData, "ClimbAnim", "Climb") or defaultR15.ClimbAnim)
+		setAnim(swimObj,     pick(animData, "Swim") or defaultR15.Swim)
+		setAnim(swimIdleObj, pick(animData, "SwimIdle") or pick(animData, "Swim") or defaultR15.SwimIdle)
+
+		if idleFolder then
+			local singleIdle = pick(animData, "Idle")
+			if singleIdle ~= nil and type(singleIdle) ~= "table" then
+				ensureIdleSlots(idleFolder, 2)
+				setAnim(idleFolder:FindFirstChild("Animation1"), singleIdle)
+				setAnim(idleFolder:FindFirstChild("Animation2"), singleIdle)
+			else
+				local a1 = pick(animData, "Idle1", "Animation1")
+				local a2 = pick(animData, "Idle2", "Animation2")
+				if a1 or a2 then
+					ensureIdleSlots(idleFolder, 2)
+					local id1 = a1 or a2 or defaultR15.Animation1
+					local id2 = a2 or a1 or id1
+					setAnim(idleFolder:FindFirstChild("Animation1"), id1)
+					setAnim(idleFolder:FindFirstChild("Animation2"), id2)
+				elseif type(animData.Idle) == "table" and #animData.Idle > 0 then
+					ensureIdleSlots(idleFolder, math.max(2, #animData.Idle))
+					setAnim(idleFolder:FindFirstChild("Animation1"), animData.Idle[1])
+					setAnim(idleFolder:FindFirstChild("Animation2"), animData.Idle[2] or animData.Idle[1])
+					for i = 3, #animData.Idle do
+						local slot = idleFolder:FindFirstChild("Animation" .. i)
+						if slot then setAnim(slot, animData.Idle[i]) end
+					end
+				end
+			end
+		end
+
+		animate.Disabled = true
+		task.wait(0.05)
+		animate.Disabled = false
+
+		if hum and hum:GetState() == Enum.HumanoidStateType.Running then
+			pcall(function()
+				hum:ChangeState(Enum.HumanoidStateType.Landed)
+			end)
+		end
+
+		return true
+	end)
+
+	applyingPack = false
+
+	if pendingAnimData and not HubUnloaded then
+		local nextData = pendingAnimData
+		pendingAnimData = nil
+		task.defer(function()
+			applyAnimationTableToCharacter(nextData, false)
+		end)
+	end
+
+	return ok and (result == true)
+end
+
+local function applyPack(packName, shouldSave, killToReset)
+	local pack = PACKS[packName]
+	if not pack then return false end
+	activeMode = "pack"
+	currentPackName = packName
+	if shouldSave ~= false then
+		SavePack(packName)
+	end
+	return applyAnimationTableToCharacter(pack, killToReset)
+end
+
+local function applyCustomAnimation(shouldSave, killToReset)
+	activeMode = "custom"
+	if shouldSave ~= false then
+		SaveCustomAnim(customDraft)
+	end
+	return applyAnimationTableToCharacter(customDraft, killToReset)
+end
+
+-- Always re-apply saved pack or custom animation after reset / respawn (works in Stream Mode too)
+TrackConn(LocalPlayer.CharacterAdded:Connect(function()
+	if (not HubActive) or HubUnloaded then return end
+	task.wait(0.55)
+	if (not HubActive) or HubUnloaded or IsR6Character() then return end
+
+	if activeMode == "custom" then
+		local loaded = LoadCustomAnim()
+		if type(loaded) == "table" then
+			if loaded.Idle ~= nil then
+				customDraft.Idle = loaded.Idle
+			elseif loaded.Idle1 ~= nil then
+				customDraft.Idle = loaded.Idle1
+			elseif loaded.Animation1 ~= nil then
+				customDraft.Idle = loaded.Animation1
+			end
+			for _, k in ipairs({ "WalkAnim", "RunAnim", "JumpAnim", "FallAnim", "ClimbAnim", "SwimIdle", "Swim" }) do
+				if loaded[k] ~= nil then
+					customDraft[k] = loaded[k]
+				end
+			end
+		end
+		applyAnimationTableToCharacter(customDraft, false)
+		return
+	end
+
+	local saved = currentPackName ~= "" and currentPackName or LoadSavedPack()
+	if saved ~= "" and PACKS[saved] then
+		applyPack(saved, false, false)
+	end
+end))
+
+-- ==========================================
+-- OBSIDIAN UI HUB: FE ANIMATION
+-- ==========================================
+local function LoadObsidianLibrary()
+	local sources = {
+		"https://raw.githubusercontent.com/deividcomsono/Obsidian/main/Library.lua",
+		"https://raw.githubusercontent.com/deividcomsono/Obsidian/refs/heads/main/Library.lua",
+	}
+
+	for _, url in ipairs(sources) do
+		local ok, raw = pcall(function()
+			return game:HttpGet(url)
+		end)
+		if ok and type(raw) == "string" and #raw > 0 then
+			local fn, compileErr = loadstring(raw)
+			if fn then
+				local runOk, lib = pcall(fn)
+				if runOk and type(lib) == "table" and type(lib.CreateWindow) == "function" then
+					return lib
+				end
+			else
+				warn("[OBSIDIAN] Compile error:", compileErr)
+			end
+		end
+	end
+
+	return nil
+end
+
+local function collectHubGuis()
+	local found = {}
+	pcall(function()
+		local roots = {}
+		if typeof(gethui) == "function" then
+			local hui = gethui()
+			if hui then table.insert(roots, hui) end
+		end
+		table.insert(roots, CoreGui)
+		if LocalPlayer and LocalPlayer:FindFirstChild("PlayerGui") then
+			table.insert(roots, LocalPlayer.PlayerGui)
+		end
+		for _, root in ipairs(roots) do
+			for _, child in ipairs(root:GetChildren()) do
+				if child:IsA("ScreenGui") and child.Name ~= "FEAnimationLoader" then
+					for _, desc in ipairs(child:GetDescendants()) do
+						if (desc:IsA("TextLabel") or desc:IsA("TextButton")) and desc.Text == "FE ANIMATION" then
+							table.insert(found, child)
+							break
+						end
+					end
+				end
+			end
+		end
+	end)
+	return found
+end
+
+local function SetHubVisibility(visible)
+	HubGuiReferences = collectHubGuis()
+	for _, gui in ipairs(HubGuiReferences) do
+		pcall(function()
+			if gui and gui.Parent then
+				gui.Enabled = (visible == true)
+			end
+		end)
+	end
+end
+
+local function DestroyObsidianHubGui()
+	for _, gui in ipairs(collectHubGuis()) do
+		pcall(function()
+			gui:Destroy()
+		end)
+	end
+	table.clear(HubGuiReferences)
+end
+
+local function safeSetElementValue(elem, val)
+	if not elem then return end
+	pcall(function()
+		if type(elem.SetValue) == "function" then
+			elem:SetValue(val)
+		end
+	end)
+end
+
+local function safeSetDropdownValues(dd, values)
+	if not dd then return end
+	pcall(function()
+		if type(dd.SetValues) == "function" then
+			dd:SetValues(values)
+		end
+	end)
+end
+
+local function BuildFEAnimationHub(gameInfo)
+	local Library = LoadObsidianLibrary()
+	if not Library then
+		warn("[FE ANIMATION] Could not load Obsidian UI library.")
+		HubActive = false
+		HubUnloaded = true
+		ClearAllConnections()
+		return false
+	end
+
+	HubActive = true
+	StreamModeActive = false
+
+	local allSortedNames = {}
+	for name in pairs(PACKS) do
+		table.insert(allSortedNames, name)
+	end
+	table.sort(allSortedNames, function(a, b)
+		return a:lower() < b:lower()
+	end)
+
+	local savedPack = LoadSavedPack()
+	if savedPack ~= "" and PACKS[savedPack] then
+		currentPackName = savedPack
+	end
+	local searchQuery = ""
+
+	local Window = Library:CreateWindow({
+		Title = "FE ANIMATION",
+		Footer = "Universal • " .. SCRIPT_VERSION .. " • Config + Stream Mode",
+		NotifySide = "Right",
+		ShowCustomCursor = false,
+	})
+
+	task.defer(function()
+		task.wait(0.1)
+		HubGuiReferences = collectHubGuis()
+	end)
+
+	local streamToggleElement
+	local function setStreamMode(enabled)
+		if HubUnloaded then return end
+		local nextState = (enabled == true)
+		if StreamModeActive == nextState then return end
+		StreamModeActive = nextState
+
+		if StreamModeActive then
+			SetHubVisibility(false)
+			PlaySoundEffect(SWORD_SLASH_ID, 0.3, 1.1)
+		else
+			SetHubVisibility(true)
+			PlaySoundEffect(SWORD_UNSHEATH_ID, 0.35, 1.05)
+			if streamToggleElement and type(streamToggleElement.SetValue) == "function" then
+				pcall(function()
+					streamToggleElement:SetValue(false)
+				end)
+			end
+			Library:Notify({
+				Title = "STREAM MODE OFF",
+				Description = "FE ANIMATION hub restored.",
+				Time = 2.2,
+			})
+		end
+	end
+
+	local function handleChatMessageText(msgText)
+		if HubUnloaded or not StreamModeActive then return end
+		local normalized = tostring(msgText or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+		if normalized == "off" then
+			setStreamMode(false)
+		end
+	end
+
+	-- Legacy Chat support
+	TrackConn(LocalPlayer.Chatted:Connect(function(msg)
+		handleChatMessageText(msg)
+	end))
+
+	-- TextChatService support
+	pcall(function()
+		if TextChatService and TextChatService.MessageReceived then
+			TrackConn(TextChatService.MessageReceived:Connect(function(textChatMessage)
+				if not textChatMessage then return end
+				local source = textChatMessage.TextSource
+				if source and source.UserId == LocalPlayer.UserId then
+					handleChatMessageText(textChatMessage.Text)
+				end
+			end))
+		end
+	end)
+
+	local function UnloadHubCompletely()
+		if HubUnloaded then return end
+		HubUnloaded = true
+		HubActive = false
+		StreamModeActive = false
+		PlaySoundEffect(SWORD_SLASH_ID, 0.45, 0.95)
+		ClearAllConnections()
+		pcall(function()
+			if typeof(Library.Unload) == "function" then
+				Library:Unload()
+			end
+		end)
+		DestroyObsidianHubGui()
+	end
+
+	local MainTab = Window:AddTab("Animations", "user")
+	local EditTab = Window:AddTab("Edit", "sliders")
+	local ConfigTab = Window:AddTab("Config", "save")
+	local HubTab = Window:AddTab("HUB", "layers")
+	local UpdateTab = Window:AddTab("Update Info", "info")
+
+	local PackBox = MainTab:AddLeftGroupbox("FE Animation Packs")
+	local StatusBox = MainTab:AddRightGroupbox("Game & Save Status")
+	local EditSlotsBox = EditTab:AddLeftGroupbox("Idle, Jump, Fall, Walk, Run, Climb & Swim")
+	local EditApplyBox = EditTab:AddRightGroupbox("Search By Slot & Apply")
+	local ConfigSaveBox = ConfigTab:AddLeftGroupbox("Save & Load Config")
+	local ConfigListBox = ConfigTab:AddRightGroupbox("Saved Configs")
+	local HubControlBox = HubTab:AddLeftGroupbox("Hub & Stream Mode")
+	local UpdateNotesBox = UpdateTab:AddLeftGroupbox("Latest Update")
+	local StreamGuideBox = UpdateTab:AddRightGroupbox("How to Use Stream Mode")
+
+	local gameLabelText = gameInfo and ("Game: " .. gameInfo.Name .. " (Universal)") or "Game: Universal"
+	StatusBox:AddLabel(gameLabelText, true)
+	StatusBox:AddLabel("Executor: " .. DETECTED_EXECUTOR, true)
+	StatusBox:AddLabel("Total Packs: " .. tostring(#allSortedNames), true)
+	StatusBox:AddLabel("Roblox Animations: " .. tostring(#ROBLOX_ANIMATIONS), true)
+
+	local statusLabel = StatusBox:AddLabel(
+		"Saved Pack: " .. ((savedPack ~= "" and PACKS[savedPack]) and savedPack or "None"),
+		true
+	)
+
+	local searchResultLabel = PackBox:AddLabel("Showing: " .. tostring(#allSortedNames) .. " packs", false)
+
+	local packDropdown
+	local function applySearchFilter(queryText, autoSelectFirst)
+		local cleaned = tostring(queryText or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+		searchQuery = cleaned
+
+		local filtered = {}
+		for _, name in ipairs(allSortedNames) do
+			if cleaned == "" or name:lower():find(cleaned, 1, true) then
+				table.insert(filtered, name)
+			end
+		end
+
+		if #filtered == 0 then
+			table.insert(filtered, "None")
+		end
+
+		if searchResultLabel and searchResultLabel.SetText then
+			local matchCount = (filtered[1] == "None") and 0 or #filtered
+			searchResultLabel:SetText(
+				cleaned == ""
+					and ("Showing: " .. tostring(matchCount) .. " packs")
+					or ("Matches for \"" .. cleaned .. "\": " .. tostring(matchCount))
+			)
+		end
+
+		safeSetDropdownValues(packDropdown, filtered)
+
+		if autoSelectFirst and filtered[1] ~= "None" and PACKS[filtered[1]] then
+			safeSetElementValue(packDropdown, filtered[1])
+		end
+	end
+
+	PackBox:AddInput("AnimationSearchInput", {
+		Default = "",
+		Numeric = false,
+		Finished = false,
+		Text = "Search Animation",
+		Placeholder = "Type animation pack name...",
+		Callback = function(text)
+			searchQuery = tostring(text or "")
+		end,
+	})
+
+	PackBox:AddButton({
+		Text = "Search",
+		Func = function()
+			PlaySoundEffect(SWORD_LUNGE_ID, 0.3, 1.2)
+			applySearchFilter(searchQuery, true)
+			local clean = searchQuery:lower():gsub("^%s+", ""):gsub("%s+$", "")
+			local count = 0
+			for _, name in ipairs(allSortedNames) do
+				if clean == "" or name:lower():find(clean, 1, true) then
+					count += 1
+				end
+			end
+			Library:Notify({
+				Title = "Search",
+				Description = "Found " .. tostring(count) .. " matching animation pack(s).",
+				Time = 2.2,
+			})
+		end,
+	})
+
+	packDropdown = PackBox:AddDropdown("FEPackSelector", {
+		Text = "Choose Pack",
+		Values = allSortedNames,
+		Default = (savedPack ~= "" and PACKS[savedPack]) and savedPack or allSortedNames[1],
+		Searchable = true,
+		Callback = function(selectedPack)
+			if HubUnloaded then return end
+			if type(selectedPack) == "string" and PACKS[selectedPack] then
+				PlaySoundEffect(SWORD_LUNGE_ID, 0.35, 1.1)
+				local ok = applyPack(selectedPack, true, RESET_ON_EQUIP)
+				if statusLabel and statusLabel.SetText then
+					if RESET_ON_EQUIP then
+						statusLabel:SetText(ok and ("Resetting for: " .. selectedPack) or ("Failed: " .. selectedPack))
+					else
+						statusLabel:SetText(ok and ("Saved & Active: " .. selectedPack) or ("Failed: " .. selectedPack))
+					end
+				end
+				Library:Notify({
+					Title = "FE ANIMATION",
+					Description = RESET_ON_EQUIP
+						and ("Saved & resetting character for: " .. selectedPack)
+						or ("Saved & applied: " .. selectedPack),
+					Time = 2.5,
+				})
+			end
+		end,
+	})
+
+	-- ==========================================
+	-- EDIT TAB
+	-- ==========================================
+	local editStatusLabel = EditApplyBox:AddLabel("Pick a slot (Idle applies to Idle 1 & 2) and search only that slot.", true)
+	local slotInputs = {}
+	local slotDropdowns = {}
+	local targetSlotForSearch = "Idle"
+	local slotSearchQueries = {
+		Idle = "",
+		WalkAnim = "",
+		RunAnim = "",
+		JumpAnim = "",
+		FallAnim = "",
+		ClimbAnim = "",
+		SwimIdle = "",
+		Swim = "",
+	}
+
+	local function setDraftSlotValue(slotKey, animId)
+		local digits = tostring(animId or ""):match("%d+")
+		if not digits then return end
+		customDraft[slotKey] = tonumber(digits)
+		safeSetElementValue(slotInputs[slotKey], digits)
+	end
+
+	local searchAnimMatchesLabel
+	local searchAnimDropdown
+
+	local function refreshSlotDropdown(slotKey, queryText, autoSelectFirst)
+		local items = GetAnimationsForSlot(slotKey, queryText)
+		local dd = slotDropdowns[slotKey]
+		safeSetDropdownValues(dd, items)
+		if autoSelectFirst and items[1] ~= "None" then
+			safeSetElementValue(dd, items[1])
+		end
+
+		if slotKey == targetSlotForSearch then
+			safeSetDropdownValues(searchAnimDropdown, items)
+			if autoSelectFirst and items[1] ~= "None" then
+				safeSetElementValue(searchAnimDropdown, items[1])
+			end
+			if searchAnimMatchesLabel and searchAnimMatchesLabel.SetText then
+				local count = (items[1] == "None") and 0 or #items
+				local slotLabel = SLOT_LABELS[slotKey] or slotKey
+				local clean = tostring(queryText or ""):gsub("^%s+", ""):gsub("%s+$", "")
+				searchAnimMatchesLabel:SetText(
+					clean == ""
+						and (slotLabel .. " slot: " .. tostring(count) .. " animations")
+						or (slotLabel .. " search \"" .. clean .. "\": " .. tostring(count) .. " found")
+				)
+			end
+		end
+	end
+
+	local function registerSlotPicker(key, labelText, defaultId)
+		local inp = EditSlotsBox:AddInput("EditSlot_" .. key, {
+			Default = tostring(defaultId or ""),
+			Numeric = false,
+			Finished = false,
+			Text = labelText .. " ID",
+			Placeholder = "Enter " .. labelText .. " Anim ID...",
+			Callback = function(val)
+				local digits = tostring(val or ""):match("%d+")
+				if digits then
+					customDraft[key] = tonumber(digits)
+				end
+			end,
+		})
+		slotInputs[key] = inp
+
+		local dd = EditSlotsBox:AddDropdown("EditPick_" .. key, {
+			Text = "Choose " .. labelText,
+			Values = GetAnimationsForSlot(key, ""),
+			Default = GetAnimationsForSlot(key, "")[1],
+			Searchable = true,
+			Callback = function(chosenLabel)
+				local parsedId = ParseAnimChoiceId(chosenLabel)
+				if parsedId then
+					setDraftSlotValue(key, parsedId)
+					if editStatusLabel and editStatusLabel.SetText then
+						if key == "Idle" then
+							editStatusLabel:SetText("Idle (1 & 2) set to " .. tostring(chosenLabel))
+						else
+							editStatusLabel:SetText(labelText .. " set to " .. tostring(chosenLabel))
+						end
+					end
+				end
+			end,
+		})
+		slotDropdowns[key] = dd
+	end
+
+	registerSlotPicker("Idle", "Idle (1 & 2)", customDraft.Idle)
+	registerSlotPicker("JumpAnim", "Jump", customDraft.JumpAnim)
+	registerSlotPicker("FallAnim", "Fall", customDraft.FallAnim)
+	registerSlotPicker("WalkAnim", "Walk", customDraft.WalkAnim)
+	registerSlotPicker("RunAnim", "Run", customDraft.RunAnim)
+	registerSlotPicker("ClimbAnim", "Climb", customDraft.ClimbAnim)
+	registerSlotPicker("SwimIdle", "Swim Idle", customDraft.SwimIdle)
+	registerSlotPicker("Swim", "Swim", customDraft.Swim)
+
+	searchAnimMatchesLabel = EditApplyBox:AddLabel("Idle slot: " .. tostring(#GetAnimationsForSlot("Idle", "")) .. " animations", false)
+
+	local slotChoiceLabels = {}
+	local labelToSlotKey = {}
+	for _, opt in ipairs(SLOT_OPTIONS) do
+		table.insert(slotChoiceLabels, opt.Label)
+		labelToSlotKey[opt.Label] = opt.Key
+	end
+
+	local catalogSearchInput
+	EditApplyBox:AddDropdown("EditTargetSlotSelector", {
+		Text = "Slot To Search & Assign",
+		Values = slotChoiceLabels,
+		Default = "Idle",
+		Searchable = false,
+		Callback = function(chosenSlotLabel)
+			local key = labelToSlotKey[chosenSlotLabel] or "Idle"
+			targetSlotForSearch = key
+			local existingQuery = slotSearchQueries[key] or ""
+			safeSetElementValue(catalogSearchInput, existingQuery)
+			refreshSlotDropdown(key, existingQuery, false)
+		end,
+	})
+
+	catalogSearchInput = EditApplyBox:AddInput("EditCatalogSearchInput", {
+		Default = "",
+		Numeric = false,
+		Finished = false,
+		Text = "Search Selected Slot",
+		Placeholder = "Filter name or ID inside chosen slot...",
+		Callback = function(txt)
+			slotSearchQueries[targetSlotForSearch] = tostring(txt or "")
+		end,
+	})
+
+	EditApplyBox:AddButton({
+		Text = "Search Slot",
+		Func = function()
+			PlaySoundEffect(SWORD_LUNGE_ID, 0.3, 1.2)
+			local q = slotSearchQueries[targetSlotForSearch] or ""
+			refreshSlotDropdown(targetSlotForSearch, q, true)
+			local matches = GetAnimationsForSlot(targetSlotForSearch, q)
+			local count = (matches[1] == "None") and 0 or #matches
+			Library:Notify({
+				Title = "Search (" .. (SLOT_LABELS[targetSlotForSearch] or targetSlotForSearch) .. ")",
+				Description = "Found " .. tostring(count) .. " animation(s) in this slot.",
+				Time = 2.2,
+			})
+		end,
+	})
+
+	searchAnimDropdown = EditApplyBox:AddDropdown("EditSearchResultsDropdown", {
+		Text = "Slot Animations",
+		Values = GetAnimationsForSlot("Idle", ""),
+		Default = GetAnimationsForSlot("Idle", "")[1],
+		Searchable = true,
+		Callback = function(chosenLabel)
+			local parsedId = ParseAnimChoiceId(chosenLabel)
+			if parsedId then
+				setDraftSlotValue(targetSlotForSearch, parsedId)
+				if editStatusLabel and editStatusLabel.SetText then
+					local slotName = SLOT_LABELS[targetSlotForSearch] or targetSlotForSearch
+					if targetSlotForSearch == "Idle" then
+						editStatusLabel:SetText("Idle (1 & 2) set to " .. tostring(chosenLabel))
+					else
+						editStatusLabel:SetText(slotName .. " set to " .. tostring(chosenLabel))
+					end
+				end
+			end
+		end,
+	})
+
+	EditApplyBox:AddButton({
+		Text = "Apply",
+		Func = function()
+			if HubUnloaded then return end
+			PlaySoundEffect(SWORD_LUNGE_ID, 0.35, 1.15)
+			local ok = applyCustomAnimation(true, true)
+			if editStatusLabel and editStatusLabel.SetText then
+				editStatusLabel:SetText(ok and "Saved & resetting to apply custom animation..." or "Apply failed (check R6/character).")
+			end
+			if statusLabel and statusLabel.SetText then
+				statusLabel:SetText(ok and "Saved Pack: Custom Edit" or "Custom Edit Failed")
+			end
+			Library:Notify({
+				Title = "FE ANIMATION - EDIT",
+				Description = ok and "Saved custom animation & resetting character to apply." or "Could not apply custom animation.",
+				Time = 2.5,
+			})
+		end,
+	})
+
+	-- ==========================================
+	-- CONFIG TAB (NAMED CONFIGS, PERSISTENT ACROSS UNEXECUTE, DIES ON LOAD)
+	-- ==========================================
+	local savedConfigs = LoadAllConfigs()
+	local configNameDraft = ""
+	local selectedConfigName = ""
+
+	local function getSortedConfigNames()
+		local names = {}
+		for k in pairs(savedConfigs) do
+			table.insert(names, tostring(k))
+		end
+		table.sort(names, function(a, b)
+			return a:lower() < b:lower()
+		end)
+		if #names == 0 then
+			return { "None" }
+		end
+		return names
+	end
+
+	local configDropdown
+	local configStatusLabel = ConfigSaveBox:AddLabel("Configs persist across unexecute & respawn. Loading a config resets your character.", true)
+	local configCountLabel = ConfigListBox:AddLabel("Saved Configs: " .. tostring(#getSortedConfigNames() == 1 and getSortedConfigNames()[1] == "None" and 0 or #getSortedConfigNames()), false)
+
+	local function refreshConfigDropdown(preferredName)
+		savedConfigs = LoadAllConfigs()
+		local names = getSortedConfigNames()
+		safeSetDropdownValues(configDropdown, names)
+		local pickName = (preferredName and savedConfigs[preferredName]) and preferredName or names[1]
+		selectedConfigName = (pickName ~= "None") and pickName or ""
+		safeSetElementValue(configDropdown, pickName)
+		if configCountLabel and configCountLabel.SetText then
+			local realCount = (names[1] == "None") and 0 or #names
+			configCountLabel:SetText("Saved Configs: " .. tostring(realCount))
+		end
+	end
+
+	ConfigSaveBox:AddInput("ConfigNameInput", {
+		Default = "",
+		Numeric = false,
+		Finished = false,
+		Text = "Config Name",
+		Placeholder = "Type a config name...",
+		Callback = function(txt)
+			configNameDraft = tostring(txt or ""):gsub("^%s+", ""):gsub("%s+$", "")
+		end,
+	})
+
+	ConfigSaveBox:AddButton({
+		Text = "Save Config",
+		Func = function()
+			if HubUnloaded then return end
+			local cfgName = configNameDraft
+			if cfgName == "" then
+				Library:Notify({
+					Title = "CONFIG",
+					Description = "Enter a config name first.",
+					Time = 2.2,
+				})
+				return
+			end
+
+			savedConfigs = LoadAllConfigs()
+			local customCopy = {}
+			for k, v in pairs(customDraft) do
+				customCopy[k] = v
+			end
+
+			savedConfigs[cfgName] = {
+				mode = activeMode,
+				pack = currentPackName,
+				custom = customCopy,
+			}
+			PersistAllConfigs(savedConfigs)
+			PlaySoundEffect(SWORD_LUNGE_ID, 0.35, 1.15)
+			refreshConfigDropdown(cfgName)
+
+			if configStatusLabel and configStatusLabel.SetText then
+				configStatusLabel:SetText("Saved config: " .. cfgName)
+			end
+			Library:Notify({
+				Title = "CONFIG SAVED",
+				Description = "Saved \"" .. cfgName .. "\" (persists after unexecute).",
+				Time = 2.5,
+			})
+		end,
+	})
+
+	configDropdown = ConfigListBox:AddDropdown("SavedConfigSelector", {
+		Text = "Select Config",
+		Values = getSortedConfigNames(),
+		Default = getSortedConfigNames()[1],
+		Searchable = true,
+		Callback = function(chosen)
+			if chosen and chosen ~= "None" and savedConfigs[chosen] then
+				selectedConfigName = chosen
+			else
+				selectedConfigName = ""
+			end
+		end,
+	})
+
+	ConfigListBox:AddButton({
+		Text = "Load Config",
+		Func = function()
+			if HubUnloaded then return end
+			savedConfigs = LoadAllConfigs()
+			local targetName = selectedConfigName
+			if (not targetName or targetName == "") and configDropdown and configDropdown.Value then
+				targetName = tostring(configDropdown.Value)
+			end
+
+			local cfg = targetName and savedConfigs[targetName]
+			if type(cfg) ~= "table" then
+				Library:Notify({
+					Title = "CONFIG",
+					Description = "Select a valid saved config first.",
+					Time = 2.2,
+				})
+				return
+			end
+
+			if type(cfg.custom) == "table" then
+				for k, v in pairs(cfg.custom) do
+					customDraft[k] = v
+					if slotInputs[k] then
+						safeSetElementValue(slotInputs[k], tostring(v))
+					end
+				end
+				SaveCustomAnim(customDraft)
+			end
+
+			local appliedOk = false
+			if cfg.mode == "custom" then
+				activeMode = "custom"
+				appliedOk = applyCustomAnimation(true, true)
+			elseif type(cfg.pack) == "string" and PACKS[cfg.pack] then
+				activeMode = "pack"
+				currentPackName = cfg.pack
+				SavePack(cfg.pack)
+				appliedOk = applyPack(cfg.pack, true, true)
+			else
+				activeMode = "custom"
+				appliedOk = applyCustomAnimation(true, true)
+			end
+
+			PlaySoundEffect(SWORD_LUNGE_ID, 0.35, 1.1)
+			if configStatusLabel and configStatusLabel.SetText then
+				configStatusLabel:SetText(appliedOk and ("Loaded \"" .. targetName .. "\" & resetting character...") or ("Failed to load \"" .. targetName .. "\""))
+			end
+			if statusLabel and statusLabel.SetText then
+				statusLabel:SetText("Loaded Config: " .. targetName)
+			end
+			Library:Notify({
+				Title = "CONFIG LOADED",
+				Description = "Loading \"" .. targetName .. "\" — character resetting to apply.",
+				Time = 2.5,
+			})
+		end,
+	})
+
+	ConfigListBox:AddButton({
+		Text = "Delete Config",
+		Func = function()
+			if HubUnloaded then return end
+			savedConfigs = LoadAllConfigs()
+			local targetName = selectedConfigName
+			if not targetName or targetName == "" or not savedConfigs[targetName] then
+				Library:Notify({
+					Title = "CONFIG",
+					Description = "No saved config selected to delete.",
+					Time = 2.2,
+				})
+				return
+			end
+
+			savedConfigs[targetName] = nil
+			PersistAllConfigs(savedConfigs)
+			refreshConfigDropdown(nil)
+			if configStatusLabel and configStatusLabel.SetText then
+				configStatusLabel:SetText("Deleted config: " .. targetName)
+			end
+			Library:Notify({
+				Title = "CONFIG DELETED",
+				Description = "Removed \"" .. targetName .. "\".",
+				Time = 2.2,
+			})
+		end,
+	})
+
+	-- ==========================================
+	-- STATUS & HUB TAB (INCLUDING STREAM MODE)
+	-- ==========================================
+	StatusBox:AddToggle("ResetOnEquipToggle", {
+		Text = "Reset Character on Equip",
+		Default = RESET_ON_EQUIP,
+		Callback = function(state)
+			RESET_ON_EQUIP = (state == true)
+		end,
+	})
+
+	StatusBox:AddButton({
+		Text = "Re-Apply Saved Pack",
+		Func = function()
+			if activeMode == "custom" then
+				local ok = applyCustomAnimation(true, false)
+				if statusLabel and statusLabel.SetText then
+					statusLabel:SetText(ok and "Saved & Active: Custom Edit" or "Re-apply failed")
+				end
+				Library:Notify({
+					Title = "FE ANIMATION",
+					Description = "Re-applied: Custom Edit",
+					Time = 2.5,
+				})
+				return
+			end
+
+			local currentSaved = LoadSavedPack()
+			if currentSaved ~= "" and PACKS[currentSaved] then
+				local ok = applyPack(currentSaved, true, false)
+				if statusLabel and statusLabel.SetText then
+					statusLabel:SetText(ok and ("Saved & Active: " .. currentSaved) or "Re-apply failed")
+				end
+				Library:Notify({
+					Title = "FE ANIMATION",
+					Description = "Re-applied: " .. currentSaved,
+					Time = 2.5,
+				})
+			else
+				Library:Notify({
+					Title = "FE ANIMATION",
+					Description = "No saved pack found.",
+					Time = 2.5,
+				})
+			end
+		end,
+	})
+
+	StatusBox:AddButton({
+		Text = "Clear Saved Pack",
+		Func = function()
+			SavePack("")
+			currentPackName = ""
+			activeMode = "pack"
+			if statusLabel and statusLabel.SetText then
+				statusLabel:SetText("Saved Pack: None")
+			end
+			Library:Notify({
+				Title = "FE ANIMATION",
+				Description = "Saved pack cleared.",
+				Time = 2.5,
+			})
+		end,
+	})
+
+	streamToggleElement = HubControlBox:AddToggle("StreamModeToggle", {
+		Text = "Stream Mode",
+		Default = false,
+		Callback = function(state)
+			setStreamMode(state == true)
+		end,
+	})
+
+	HubControlBox:AddLabel("Stream Mode hides the hub while keeping animations active. Type 'off' in chat to bring the hub back.", true)
+	HubControlBox:AddLabel("Unload FE ANIMATION hub and clean up UI.", true)
+	HubControlBox:AddButton({
+		Text = "Unload Hub",
+		Func = function()
+			UnloadHubCompletely()
+		end,
+	})
+
+	-- ==========================================
+	-- UPDATE INFO TAB
+	-- ==========================================
+	UpdateNotesBox:AddLabel("Version: " .. SCRIPT_VERSION, true)
+	UpdateNotesBox:AddLabel("• Added Config tab: name, save, load, and delete configs that persist even after unexecute.", true)
+	UpdateNotesBox:AddLabel("• Loading a config dies/resets your character and applies the saved animations.", true)
+	UpdateNotesBox:AddLabel("• Added Stream Mode in HUB tab with 'off' chat restore.", true)
+
+	StreamGuideBox:AddLabel("1. Open the HUB tab and toggle Stream Mode ON.", true)
+	StreamGuideBox:AddLabel("2. The hub disappears cleanly while your animations and respawn re-apply stay active.", true)
+	StreamGuideBox:AddLabel("3. Type 'off' in Roblox chat to show the hub again.", true)
+
+	if savedPack ~= "" and PACKS[savedPack] then
+		task.defer(function()
+			task.wait(0.25)
+			applyPack(savedPack, false, false)
+		end)
+	end
+
+	return true
+end
+
+-- ==========================================
+-- FE ANIMATION LOADER
+-- ==========================================
+local function RunFEAnimationLoader()
+	local parentGui = nil
+	pcall(function()
+		if typeof(gethui) == "function" then
+			parentGui = gethui()
+		end
+	end)
+	if not parentGui then
+		parentGui = CoreGui
+	end
+
+	local old = parentGui:FindFirstChild("FEAnimationLoader")
+	if old then old:Destroy() end
+
+	local sg = Instance.new("ScreenGui")
+	sg.Name = "FEAnimationLoader"
+	sg.ResetOnSpawn = false
+	sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	sg.DisplayOrder = 999999
+	sg.Parent = parentGui
+
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(0.92, 0, 0, 312)
+	card.Position = UDim2.new(0.5, 0, 0.5, 0)
+	card.AnchorPoint = Vector2.new(0.5, 0.5)
+	card.BackgroundColor3 = Color3.fromRGB(11, 13, 19)
+	card.BorderSizePixel = 0
+	card.Parent = sg
+
+	local constraint = Instance.new("UISizeConstraint")
+	constraint.MinSize = Vector2.new(290, 280)
+	constraint.MaxSize = Vector2.new(460, 340)
+	constraint.Parent = card
+
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 12)
+	local stroke = Instance.new("UIStroke", card)
+	stroke.Color = Color3.fromRGB(239, 68, 68)
+	stroke.Thickness = 1.5
+	stroke.Transparency = 0.2
+
+	local header = Instance.new("TextLabel")
+	header.Size = UDim2.new(1, -24, 0, 32)
+	header.Position = UDim2.new(0, 12, 0, 8)
+	header.BackgroundTransparency = 1
+	header.Font = Enum.Font.Code
+	header.TextSize = 13
+	header.TextXAlignment = Enum.TextXAlignment.Left
+	header.TextTruncate = Enum.TextTruncate.AtEnd
+	header.TextColor3 = Color3.fromRGB(245, 247, 252)
+	header.Text = "FE ANIMATION LOADER"
+	header.Parent = card
+
+	local function makeLine(yOffset, defaultText)
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -24, 0, 20)
+		lbl.Position = UDim2.new(0, 12, 0, yOffset)
+		lbl.BackgroundTransparency = 1
+		lbl.Font = Enum.Font.Code
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextTruncate = Enum.TextTruncate.AtEnd
+		lbl.TextColor3 = Color3.fromRGB(190, 200, 220)
+		lbl.Text = defaultText
+		lbl.Parent = card
+		return lbl
+	end
+
+	local execLine   = makeLine(42,  "Executor: Detecting...")
+	local gameLine   = makeLine(64,  "Analyzing game : Analyzing...")
+	local connLine   = makeLine(86,  "Connection : Analyzing...")
+	local uiLine     = makeLine(108, "Building the ui: Analyzing...")
+	local animLine   = makeLine(130, "Naming all animations: Analyzing...")
+	local worksLine  = makeLine(152, "Checking if works : Analyzing...")
+	local bugsLine   = makeLine(174, "Checking if any bugs : Analyzing...")
+	local resultLine = makeLine(200, "Progress : 0%")
+
+	local track = Instance.new("Frame")
+	track.Size = UDim2.new(1, -24, 0, 7)
+	track.Position = UDim2.new(0, 12, 1, -22)
+	track.BackgroundColor3 = Color3.fromRGB(28, 32, 46)
+	track.BorderSizePixel = 0
+	track.Parent = card
+	Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
+
+	local fill = Instance.new("Frame")
+	fill.Size = UDim2.new(0.05, 0, 1, 0)
+	fill.BackgroundColor3 = Color3.fromRGB(239, 68, 68)
+	fill.BorderSizePixel = 0
+	fill.Parent = track
+	Instance.new("UICorner", fill).CornerRadius = UDim.new(1, 0)
+
+	local stepWait = (SLOW_LOAD_DURATION and SLOW_LOAD_DURATION > 0) and (SLOW_LOAD_DURATION / 7) or 0.2
+
+	local function tweenBar(ratio, pctLabel)
+		resultLine.Text = "Progress : " .. tostring(pctLabel) .. "%"
+		TweenService:Create(
+			fill,
+			TweenInfo.new(0.18, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+			{ Size = UDim2.new(math.clamp(ratio, 0, 1), 0, 1, 0) }
+		):Play()
+	end
+
+	PlaySoundEffect(SWORD_UNSHEATH_ID, 0.45, 1.0)
+	task.wait(stepWait)
+
+	DETECTED_EXECUTOR = getRealExecutor()
+	print("Detected Executor:", DETECTED_EXECUTOR)
+	execLine.Text = "Executor: " .. DETECTED_EXECUTOR
+	execLine.TextColor3 = Color3.fromRGB(115, 225, 150)
+	tweenBar(0.1, 10)
+	task.wait(stepWait)
+
+	local gameInfo = AnalyzeCurrentGame()
+	gameLine.Text = "Analyzing game : " .. gameInfo.Name .. " (Universal)"
+	gameLine.TextColor3 = Color3.fromRGB(115, 225, 150)
+	tweenBar(0.25, 25)
+	task.wait(stepWait)
+
+	local pingSec = LocalPlayer:GetNetworkPing()
+	local isGoodConn = (type(pingSec) == "number" and pingSec > 0 and pingSec < 0.6)
+	connLine.Text = "Connection :" .. (isGoodConn and "good" or "bad")
+	connLine.TextColor3 = isGoodConn and Color3.fromRGB(115, 225, 150) or Color3.fromRGB(255, 100, 100)
+	tweenBar(0.45, 45)
+	task.wait(stepWait)
+
+	uiLine.Text = "Building the ui:done"
+	uiLine.TextColor3 = Color3.fromRGB(115, 225, 150)
+	tweenBar(0.62, 62)
+	task.wait(stepWait)
+
+	local packCount, issues = AuditAllAnimations()
+	animLine.Text = "Naming all animations:done (" .. tostring(packCount) .. ")"
+	animLine.TextColor3 = Color3.fromRGB(115, 225, 150)
+	tweenBar(0.76, 76)
+	task.wait(stepWait)
+
+	local worksGood = (packCount > 0) and gameInfo.Supported
+	worksLine.Text = "Checking if works :" .. (worksGood and "good" or "bad")
+	worksLine.TextColor3 = worksGood and Color3.fromRGB(115, 225, 150) or Color3.fromRGB(255, 100, 100)
+	tweenBar(0.88, 88)
+	task.wait(stepWait)
+
+	local hasBugs = (#issues > 0)
+	bugsLine.Text = "Checking if any bugs :" .. (hasBugs and "yes" or "no")
+	bugsLine.TextColor3 = hasBugs and Color3.fromRGB(255, 100, 100) or Color3.fromRGB(115, 225, 150)
+	tweenBar(1.0, 100)
+	task.wait(0.35)
+
+	if gameInfo.IsR6 then
+		resultLine.Text = "R6 GAME ISN'T SUPPORTED"
+		resultLine.TextColor3 = Color3.fromRGB(255, 85, 85)
+		fill.BackgroundColor3 = Color3.fromRGB(255, 85, 85)
+		PlaySoundEffect(SWORD_SLASH_ID, 0.45, 0.9)
+		task.wait(2.0)
+		pcall(function() sg:Destroy() end)
+		HubActive = false
+		HubUnloaded = true
+		ClearAllConnections()
+		return
+	end
+
+	PlaySoundEffect(SWORD_UNSHEATH_ID, 0.45, 1.08)
+	sg:Destroy()
+	BuildFEAnimationHub(gameInfo)
+end
+
+RunFEAnimationLoader()
